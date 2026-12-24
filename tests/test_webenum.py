@@ -73,6 +73,20 @@ class TestAddToHosts(unittest.TestCase):
                 got = webenum.add_to_hosts("10.0.0.1", ["x.htb"], "Box", mock.Mock())
             self.assertEqual(got, [])  # couldn't add, so not reported as resolvable
 
+    def test_box_supplied_real_domain_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            hosts = Path(d) / "hosts"
+            hosts.write_text("")
+            with mock.patch.object(webenum, "HOSTS_FILE", hosts), \
+                    mock.patch("subprocess.run", side_effect=self._fake_tee(hosts)):
+                got = webenum.add_to_hosts("10.0.0.1", ["github.com", "evilhtb.com", "ok.htb"], "Box", mock.Mock())
+                named = webenum.add_to_hosts("10.0.0.1", ["a.corp.com", "corp.com", "xcorp.com"], "Box",
+                                             mock.Mock(), domain="corp.com")
+            self.assertEqual(got, ["ok.htb"])
+            self.assertEqual(named, ["a.corp.com", "corp.com"])  # only under the --domain you typed
+            self.assertNotIn("github.com", hosts.read_text())
+            self.assertNotIn("xcorp.com", hosts.read_text())
+
 
 class TestApiAndHints(unittest.TestCase):
     def test_api_probe_keeps_non_404(self):

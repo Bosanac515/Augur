@@ -53,13 +53,13 @@ class TestConfig(unittest.TestCase):
     def test_setup_saves_private_config(self):
         with tempfile.TemporaryDirectory() as d:
             cfg, out = Path(d) / "cfg" / "config.env", Path(d) / "out"
-            with mock.patch("builtins.input", side_effect=[str(out), "bogus", "exploit", "8"]), \
+            with mock.patch("builtins.input", side_effect=[str(out), "bogus", "exploit"]), \
                     mock.patch("getpass.getpass", side_effect=["k1", ""]), mock.patch("builtins.print"), \
                     mock.patch("ctfrecon.cli._add_command_name"):
                 run_setup(cfg)
             saved = _read_env_file(cfg)
             self.assertEqual(saved["CTF_RECON_MODE"], "exploit")
-            self.assertEqual(saved["CTF_RECON_MAX_MINUTES"], "8")
+            self.assertNotIn("CTF_RECON_MAX_MINUTES", saved)  # must not override -dif
             self.assertEqual(saved["GROQ_API_KEY"], "k1")
             self.assertEqual(saved["CTF_RECON_OUTPUT_DIR"], str(out.resolve()))
             self.assertEqual(cfg.stat().st_mode & 0o777, 0o600)
