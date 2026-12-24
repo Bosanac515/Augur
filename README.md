@@ -1,186 +1,204 @@
-# Augur
+<p align="center">
+  <img src="docs/banner.svg" alt="Augur: reads the signs a box gives off" width="100%">
+</p>
 
-One command, one shot: scan a single HTB/TryHackMe-style box with [AutoRecon](https://github.com/Tib3rius/AutoRecon)
-+ [nuclei](https://github.com/projectdiscovery/nuclei), then have an LLM turn the raw findings into a
-ranked, readable report, dropped straight into an Obsidian vault folder.
+<p align="center">
+  <b>One command from a box's IP to a ranked list of what to try first.</b><br>
+  For HackTheBox and TryHackMe style machines you're authorized to test.
+</p>
 
-**Scope:** personal CTF/lab tool for boxes you're authorized to test (HTB, TryHackMe, your own lab).
-Not for client, professional, or production pentest work.
+<p align="center">
+  <a href="https://github.com/Bosanac515/Augur/actions/workflows/tests.yml"><img src="https://github.com/Bosanac515/Augur/actions/workflows/tests.yml/badge.svg" alt="tests"></a>
+  <img src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/platform-Kali%20%7C%20Linux-557C94?logo=kalilinux&logoColor=white" alt="Kali and Linux">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license"></a>
+</p>
 
-## What it does
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#flags">Flags</a> ·
+  <a href="#output">Output</a> ·
+  <a href="#safety">Safety</a> ·
+  <a href="#faq">FAQ</a>
+</p>
 
+<p align="center">
+  <img src="docs/demo.svg" alt="Augur output for one box: the open Redis port and three ranked leads, each with its evidence and next command" width="100%">
+</p>
+<p align="center"><sub>Real output from a run against HTB's Redeemer, trimmed to the top leads.</sub></p>
+
+> [!IMPORTANT]
+> For CTF and lab boxes only. Not for client, professional, or production pentest work.
+
+## Why Augur
+
+Recon on an easy box is the same ritual every time: scan, enumerate, run a CVE scanner, then dig
+through a pile of text files. Augur runs the ritual and reads the pile for you.
+
+- **Ranks more than CVEs.** Easy boxes often trip no scanner at all, so open services, readable shares,
+  web paths and anonymous logins count as leads too.
+- **Shows its evidence.** Each lead cites the service, nuclei finding or AutoRecon file behind it, and the
+  raw output is kept so you can check.
+- **Doesn't run forever.** Time caps scale with box difficulty, and Ctrl+C skips a step without losing it.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A(["IP + box name"]) --> B["AutoRecon<br/>ports and services"]
+    B --> C["vhost and API enum<br/>ffuf, feroxbuster"]
+    C --> D["nuclei<br/>CVEs and misconfigs"]
+    D --> E["LLM<br/>ranks the leads"]
+    E --> F[("Box folder<br/>Markdown + JSON")]
 ```
-augur <IP> <Name>
+
+## Features
+
+| Feature | What you get |
+|---|---|
+| **Three report modes** | `recon` (no AI), `checklist` (default), `exploit` (names the vulnerability and the attack steps) |
+| **Ask about a box** | `--ask` answers from that box's saved data, and says so when the data doesn't cover it |
+| **Vhost and API enum** | Runs when a web service hints at a hostname; adds found lab domains to `/etc/hosts` |
+| **Live progress** | What's running, elapsed time and a rough time left, with a chime when done |
+| **Resumable** | Rerunning a box reuses its scan, and picks up at nuclei if you quit there |
+| **Obsidian ready** | One folder per box, wiki-linked, with a `notes.md` it never overwrites |
+
+## Install
+
+Kali is the easiest place to run it, including under WSL2.
+
+```bash
+sudo apt install autorecon nuclei ffuf feroxbuster seclists pipx
+pipx ensurepath          # once, then open a new terminal
+
+git clone https://github.com/Bosanac515/Augur.git
+cd Augur
+pipx install .
+augur --setup            # report folder, default mode, API keys, an extra command name
 ```
+
+Both API keys are free. `recon` mode needs neither.
+
+| Key | Get it at | Used for |
+|---|---|---|
+| Groq | <https://console.groq.com> | the main report and `--ask` |
+| Gemini | <https://aistudio.google.com/apikey> | `--deep-dive`, and as the fallback if Groq fails |
+
+To update: `git pull && pipx install --force .`
+
+## Usage
+
+Connect your HTB or THM VPN, then:
+
+```bash
+augur 10.10.11.42 Fawn                        # scan and report
+augur 10.10.11.42 Fawn -dif 1                 # easy box, shorter time caps
+augur 10.10.11.42 Fawn -m exploit             # same scan data, more direct report
+augur Fawn --ask "what should I try first?"   # no scan, answers from saved data
+augur 10.10.11.43 Fawn -r                     # box reset or new IP, scan again
+```
+
+`ctfrecon` and `ctf-recon` work as aliases. Run it without `sudo`; it asks for your password when a
+step needs it.
+
+**Ctrl+C once** skips to the next step and keeps what was found. **Twice** quits.
+
+## Flags
 
 | Flag | What it does |
 |---|---|
-| `-b`, `--box-name` | the box name, if you'd rather use a flag |
+| `-dif`, `--difficulty` `1-5` | time caps by box difficulty (default `3`) |
 | `-m`, `--mode` | `recon`, `checklist` or `exploit` |
-| `-d`, `--deep-dive` | extra Gemini Pro pass on the top lead |
-| `-r`, `--rescan` | scan again even if this box already has results |
-| `-svc`, `--skip-vpn-check` | don't check for a VPN first |
-| `--difficulty` | `very-easy`…`insane`; shorter per-tool time caps for easier boxes (default `medium`) |
-| `-t`, `--max-minutes` | override just AutoRecon's cap in minutes (0 = no cap); else `--difficulty` decides |
-| `--no-sound` | don't play the finished-scan chime |
-| `-a`, `--ask` | ask a question about an already-scanned box, grounded in its data (no scan) |
-| `--domain` | vhost fuzzing base, e.g. `box.htb` (default: detect, else `.htb`) |
-| `--api` | run the deeper API path sweep, not just the quick probe |
-| `--no-vhost` | skip vhost enumeration and its /etc/hosts edits |
-| `-o`, `--output-dir` | where box folders go |
-| `-s`, `--setup` | output folder, default mode, API keys, command name |
+| `-a`, `--ask` | question about an already scanned box |
+| `-d`, `--deep-dive` | extra Gemini Pro pass on the top nuclei finding, if there is one |
+| `-r`, `--rescan` | scan again even if results exist |
+| `--domain` | the box's domain, such as `box.htb` (default: detect, else `.htb`) |
+| `--api` | full API path sweep instead of the quick probe |
+| `--no-vhost` | skip vhost enum and leave `/etc/hosts` alone |
+| `-t`, `--max-minutes` | override AutoRecon's time cap (`0` = none) |
+| `-o`, `--output-dir` | where box folders go (default `~/ctf-recon/Boxes`) |
+| `-svc`, `--skip-vpn-check` | don't look for a VPN interface first |
+| `--no-sound` | no chime at the end |
+| `-b`, `--box-name` | box name as a flag |
+| `-s`, `--setup` | run setup |
 
-1. **Scan** — runs AutoRecon in `--single-target` mode (nmap + full service enumeration), then runs
-   nuclei against every discovered port for CVE/misconfig detection. If `Boxes/<Name>/` already has
-   open ports on file, this step is skipped — so re-running with a different `--mode` is instant.
-   A scan that found nothing is retried.
-2. **Report** — an LLM ranks the open **services**, the real **nuclei findings**, and the high-signal
-   lines AutoRecon's own tools already found — readable SMB shares, discovered web paths, nikto hits,
-   anonymous access, leaked creds (the **Enumeration hits** section) — into one of three modes. It's told
-   never to invent anything; every claim cites its exact service, finding, or `autorecon:<source>`:
-   - `recon` — just the open services/ports/versions, no LLM call at all.
-   - `checklist` *(default)* — a prioritized to-do list: what to try, in what order, and why.
-   - `exploit` — names the vulnerability and spells out concrete attack steps/payloads. More
-     aggressive reasoning, lab-only.
-   - `--deep-dive` adds one extra, stronger pass (via Gemini Pro) on the #1 top lead.
+| `-dif` | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| AutoRecon cap (min) | 5 | 8 | 12 | 20 | 30 |
+| nuclei cap (min) | 3 | 4 | 6 | 8 | 10 |
 
 ## Output
 
 ```
 Boxes/
-  <BoxName>/
-    index.md      # overview, YAML frontmatter + [[wiki-links]], drops into Obsidian's graph view
-    checklist.md  # the generated report — whichever mode you ran, this is what you read
-    recon.md      # raw service table, always regenerated, no LLM involved
-    notes.md      # YOUR notes/writeup. Created empty on first run, never overwritten after
-    data.json     # structured sidecar (host, findings, CVEs, top leads) for feeding other tools
-    scans/        # raw AutoRecon + nuclei output, kept so you can sanity-check the LLM's claims
+  Fawn/
+    index.md       # overview with frontmatter and wiki links
+    checklist.md   # the report, also printed in your terminal
+    recon.md       # raw services and enumeration hits, no AI involved
+    notes.md       # yours, created empty and never overwritten
+    data.json      # the same data, structured
+    scans/         # raw AutoRecon and nuclei output
 ```
 
-## Setup
+## Safety
 
-You need two free API keys (no credit card for either):
+- **What leaves your machine:** in `checklist` and `exploit` modes, `--ask` and `--deep-dive`, the box's IP,
+  services, findings and notable lines go to Groq or Gemini. Those lines can include credentials found on the
+  box. `-m recon` sends nothing to an AI provider.
+- **`/etc/hosts`:** lines are only appended, never edited or removed. Since hostnames come from the box, only
+  lab endings (`.htb`, `.thm`, `.local` and similar) or names under your own `--domain` are accepted.
+- **sudo:** used for AutoRecon, the `/etc/hosts` append, and the optional extra command name.
+- **Keys:** saved to `~/.config/ctf-recon/config.env`, readable only by you.
+- **AI output can be wrong.** Check a lead against `scans/` before spending an hour on it.
 
-| Provider | Get a key at | Used for |
-|---|---|---|
-| Groq | https://console.groq.com | the default/primary pass (`checklist`, `exploit`) |
-| Gemini | https://aistudio.google.com/apikey | `--deep-dive`, and as an automatic fallback if Groq errors out |
+## FAQ
 
-`--mode recon` needs neither key — it never calls an LLM.
+<details>
+<summary><b>It says there's no VPN, but I'm connected</b></summary>
+
+It looks for a `tun*` or `wg*` interface. If your client names it something else, pass `-svc`.
+</details>
+
+<details>
+<summary><b>The scan hit its time cap</b></summary>
+
+Results so far are kept. Run again with a higher `-dif`, or `-t 0`, plus `-r`.
+</details>
+
+<details>
+<summary><b>Why is the time left only a rough guess?</b></summary>
+
+AutoRecon reports no progress, so Augur uses the median of your own past runs. nuclei's figure comes from
+its real percentage.
+</details>
+
+<details>
+<summary><b>Can I use Docker?</b></summary>
+
+There is a `Dockerfile`, but native install is the supported way. The image is untested and doesn't include
+ffuf or feroxbuster.
 
 ```bash
-cp .env.example .env
-# edit .env and paste in your key(s)
+cp .env.example .env     # add your keys
+docker build -t augur .
+docker run --rm -it --env-file .env -v "$(pwd)/Boxes:/app/Boxes" augur 10.10.11.42 Fawn
 ```
+</details>
 
-`.env` is for Docker (`--env-file` below). For native use, install the global command instead:
+## Development
 
 ```bash
-pipx install .       # after code changes: pipx install --force .
-augur --setup        # output folder, default mode, API keys, your own command name
-augur <IP> <Name>
+python3 -m venv .venv && .venv/bin/pip install .
+.venv/bin/python -m unittest discover -s tests -t .
 ```
 
-`ctfrecon` and `ctf-recon` also still work. The extra name you pick in `--setup` is a link in `/usr/local/bin`
-(that's the part that needs sudo). It refuses names already in use. To remove one:
-`sudo rm /usr/local/bin/<name>`. `ctfr` isn't a default because
-[another recon tool](https://github.com/UnaPibaGeek/ctfr) already uses it.
+## Built on
 
-Run it without `sudo`; it asks for your password only for AutoRecon. Settings are saved in
-`~/.config/ctf-recon/config.env` (mode 600). Reports go to `~/ctf-recon/Boxes` unless you change it.
-Running `--setup` from a folder with a `.env` offers its keys as the values to keep.
+[AutoRecon](https://github.com/Tib3rius/AutoRecon), [nuclei](https://github.com/projectdiscovery/nuclei),
+[ffuf](https://github.com/ffuf/ffuf), [feroxbuster](https://github.com/epi052/feroxbuster) and
+[Rich](https://github.com/Textualize/rich).
 
-Before scanning, it checks for a VPN tunnel interface (`tun*`/`wg*`) and asks you to confirm if it
-doesn't find one — HTB/THM are only reachable over one, and a scan against a dead tunnel just burns
-20+ minutes to tell you every port is filtered. Pass `--skip-vpn-check` to skip the check and the
-prompt (e.g. for scripted runs, or if your VPN client uses an interface name this doesn't recognize).
+## License
 
-While a scan runs, a header shows the box, the step, what's running and roughly how long is left.
-AutoRecon doesn't report progress, so its estimate is the median of your own finished runs (15 minutes
-for the first scan, nuclei included). nuclei's comes from its real percentage. Raw output goes to
-`_autorecon_console.log` / `_nuclei_console.log` in the box's `scans/` folder.
-
-**Ctrl+C once** stops the current step, keeps what it found and moves on. **Twice** quits. If you quit
-during nuclei, the same command picks up there instead of repeating AutoRecon.
-
-Each tool has a **time cap set by `--difficulty`** — easier boxes get shorter caps (very-easy ≈ 5 min
-AutoRecon, insane ≈ 30). When a tool hits its cap it's stopped, the run moves to the next tool, and
-finishes cleanly so you can `augur <ip> <box>` again later (or `-r` to redo) to go deeper. Override
-just AutoRecon with `-t <minutes>` (`-t 0` = no cap); `--difficulty` still sets the rest.
-
-The report is **printed in the terminal** when it's done, and a chime plays on completion (handy over
-WSL2 — turn it off with `--no-sound`).
-
-### Vhost + API enum
-
-On any HTTP service that looks like it expects a hostname — a redirect or TLS-cert name, or real page
-content; bare default IIS/Apache/nginx pages are skipped — it fuzzes virtual hosts with `ffuf`, using
-the box name plus a bundled list. Found vhosts are **appended** to `/etc/hosts` (with a dated comment;
-it never rewrites or removes anything) and folded into the nuclei scan. It also probes common API
-paths on the IP and each vhost; if any respond it flags that in the report, and `--api` runs the full
-path sweep. Needs `ffuf` (`sudo apt install ffuf`). Set the fuzz domain with `--domain box.htb`, or
-turn the whole step off with `--no-vhost`. Each found vhost also gets a `feroxbuster` content sweep
-(needs a wordlist: SecLists, dirb, or AutoRecon's), and the API probe baselines a random path to skip
-soft-404 catch-alls.
-
-### Asking about a box afterwards
-
-```
-augur <Name> --ask "what should I try first?"
-```
-
-Answers from that box's own saved recon data — services and real nuclei findings — with no internet
-lookup. If the data doesn't cover what you asked, it says the recon missed it, that further testing is
-needed, and points at where to look next, rather than guessing. Needs an API key like the report does.
-
-## Docker quickstart
-
-```bash
-docker build -t ctf-recon .
-
-docker run --rm -it \
-  --env-file .env \
-  -v "$(pwd)/Boxes:/app/Boxes" \
-  ctf-recon 10.10.11.42 --box-name Fawn --mode checklist
-```
-
-That's it — `Boxes/Fawn/checklist.md` has your ranked report when it finishes.
-
-### Example run, end to end
-
-```bash
-# First pass: scan + default checklist report
-docker run --rm -it --env-file .env -v "$(pwd)/Boxes:/app/Boxes" \
-  ctf-recon 10.10.11.42 --box-name Fawn
-
-# Didn't need a rescan, just want exploit-mode detail instead — reuses the existing scan data:
-docker run --rm -it --env-file .env -v "$(pwd)/Boxes:/app/Boxes" \
-  ctf-recon 10.10.11.42 --box-name Fawn --mode exploit --deep-dive
-
-# Box reset / IP changed, need fresh data:
-docker run --rm -it --env-file .env -v "$(pwd)/Boxes:/app/Boxes" \
-  ctf-recon 10.10.11.43 --box-name Fawn --rescan
-```
-
-Point Obsidian at the `Boxes/` folder (or symlink it into an existing vault) and each box shows up as
-its own linked note with `index.md` as the hub.
-
-## LLM routing
-
-```
-checklist / exploit report:  Groq (1 retry on 429/503)  ─fail─>  Gemini Pro  ─fail─>  Gemini Flash-Lite
---deep-dive pass:            always Gemini Pro directly (not an error fallback — you asked for it)
-```
-
-Model IDs live in `.env`, not in the code — Groq in particular has renamed/deprecated hosted models
-every couple of months, so bumping `GROQ_MODEL` is a one-line change, not a code change.
-
-## Notes
-
-- `--single-target` is what makes AutoRecon write straight into `Boxes/<Name>/scans/` instead of
-  `scans/<IP>/` — that's also why boxes are keyed by name, not IP: IPs change between sessions (HTB
-  resets, THM re-spawns), names don't.
-- `notes.md` is yours. The tool creates it empty (or with a bare `## Steps` / `## Flags` skeleton) the
-  first time, and never touches it again on reruns.
-- The container runs as root (same as a bare-metal Kali install) so nmap can do raw-socket SYN scans —
-  normal `docker run` already grants `CAP_NET_RAW`, no `--privileged` needed.
+[MIT](LICENSE)
