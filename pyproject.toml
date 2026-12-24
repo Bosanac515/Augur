@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctf-recon"
+version = "1.0.0"
+description = "One-shot AutoRecon + nuclei + LLM recon-and-report tool for authorized CTF/lab boxes"
+requires-python = ">=3.10"
+dependencies = ["rich>=13.7", "openai>=1.40"]
+
+[project.scripts]
+augur = "ctfrecon.cli:main"
+ctfrecon = "ctfrecon.cli:main"
+ctf-recon = "ctfrecon.cli:main"
+
+[tool.setuptools]
+packages = ["ctfrecon", "ctfrecon.wordlists"]
+
+[tool.setuptools.package-data]
+ctfrecon = ["wordlists/*.txt"]

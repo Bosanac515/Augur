@@ -1,0 +1,16 @@
+# secrets — never commit these
+.env
+*.env
+!.env.example
+
+# scan output (your own box data / notes)
+Boxes/
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+build/
+dist/
