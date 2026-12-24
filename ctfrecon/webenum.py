@@ -25,6 +25,8 @@ HOSTS_FILE = Path("/etc/hosts")
 # A hostname label chain: lowercase, no spaces, at least one dot. Guards every /etc/hosts line.
 _VHOST_RE = re.compile(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9-]+)+$")
 _LABEL_RE = re.compile(r"^[a-z0-9-]{1,63}$")
+# Endings only a lab uses. Hostnames come from the box, so anything else (github.com, ...) is refused.
+_LAB_TLDS = (".htb", ".thm", ".vl", ".hmv", ".local", ".lab", ".ctf", ".internal", ".test")
 # Cheap always-on probe; the --api sweep uses wordlists/api.txt instead.
 _API_PROBE_PATHS = ["/api", "/api/v1", "/swagger.json", "/openapi.json", "/api-docs",
                     "/graphql", "/v2/api-docs", "/actuator", "/rest", "/.well-known/openapi"]
@@ -128,11 +130,17 @@ def vhost_enum(scheme: str, ip: str, port: int, fuzz_base: str, box_name: str,
     return _parse_ffuf(out, fuzz_base)
 
 
-def add_to_hosts(ip: str, vhosts: list[str], box_name: str, console) -> list[str]:
+def add_to_hosts(ip: str, vhosts: list[str], box_name: str, console,
+                 domain: str | None = None) -> list[str]:
     """Append-only: adds `ip  vhost  # ctfrecon ...` lines to the bottom of /etc/hosts, never
-    rewriting or removing anything. Skips any vhost already mapped. Returns the vhosts that are
-    now resolvable (newly added + already present)."""
-    valid = [v for v in vhosts if _VHOST_RE.match(v)]
+    rewriting or removing anything. Skips any vhost already mapped. Only lab endings, or names under
+    a --domain you typed yourself, are accepted. Returns the accepted vhosts that now resolve."""
+    named = [v for v in vhosts if _VHOST_RE.match(v)]
+    valid = [v for v in named
+             if v.endswith(_LAB_TLDS) or (domain and (v == domain or v.endswith(f".{domain}")))]
+    if refused := [v for v in named if v not in valid]:
+        console.print(f"[yellow]Not adding to /etc/hosts (not a lab domain):[/yellow] {', '.join(refused)}\n"
+                      "  If one really is the box's, rerun with --domain <name> -r")
     existing = HOSTS_FILE.read_text(encoding="utf-8", errors="replace") if HOSTS_FILE.exists() else ""
     mapped = set(existing.split())
     new = [v for v in valid if v not in mapped]
@@ -230,6 +238,7 @@ def run_web_enum(ip: str, box_name: str, services: list[dict], scans_dir: Path, 
     {"vhosts": [...], "targets": [extra nuclei URLs], "api": {host:port -> [paths]},
      "api_recommended": bool}. Never raises -- any failure degrades to a warning."""
     out: dict = {"vhosts": [], "targets": [], "api": {}, "api_recommended": False, "notable_paths": []}
+    domain = domain.lower() if domain else None
     web = web_services(services)
     if not web:
         return out
@@ -242,7 +251,7 @@ def run_web_enum(ip: str, box_name: str, services: list[dict], scans_dir: Path, 
                 found = vhost_enum(scheme, ip, port, base, box_name, scans_dir, console, vhost_seconds)
                 if detected and detected not in found:
                     found.insert(0, detected)  # the box's own hostname is a vhost too
-                for vh in add_to_hosts(ip, found, box_name, console):
+                for vh in add_to_hosts(ip, found, box_name, console, domain):
                     if vh not in out["vhosts"]:
                         out["vhosts"].append(vh)
                     out["targets"].append(f"{scheme}://{vh}:{port}")

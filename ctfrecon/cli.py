@@ -163,7 +163,7 @@ API_KEYS = ["GROQ_API_KEY", "GEMINI_API_KEY"]
 # Only these are ever read from a file, so it can't smuggle in PATH, LD_PRELOAD, proxies, etc.
 ALLOWED_KEYS = [
     *API_KEYS, "GROQ_MODEL", "GEMINI_PRO_MODEL", "GEMINI_FLASH_LITE_MODEL",
-    "CTF_RECON_OUTPUT_DIR", "CTF_RECON_MODE", "CTF_RECON_MAX_MINUTES",
+    "CTF_RECON_OUTPUT_DIR", "CTF_RECON_MODE",
 ]
 
 
@@ -205,12 +205,6 @@ def run_setup(path: Path = CONFIG_PATH) -> int:
     while mode not in MODES:
         mode = input(f"Default mode, {'/'.join(MODES)} [{current}]: ").strip().lower() or current
     values["CTF_RECON_MODE"] = mode
-
-    current = values.get("CTF_RECON_MAX_MINUTES", "10")
-    cap = ""
-    while not cap.isdigit():
-        cap = input(f"Auto-stop AutoRecon after N minutes, 0 = never [{current}]: ").strip() or current
-    values["CTF_RECON_MAX_MINUTES"] = cap
 
     for key in API_KEYS:
         state = "keep saved" if values.get(key) else "skip"
